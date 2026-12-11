@@ -29,3 +29,11 @@ test("stopping after a fast scroll permits one scheduled recovery scan", () => {
   if (!gate.isFrozen(resumeAt)) scans++
   assert.equal(scans, 1)
 })
+
+test("a substantial wheel input can freeze before the first scroll sample", () => {
+  const gate = new AvatarScrollGate()
+  gate.hold(1000)
+  assert.equal(gate.isFrozen(1000), true)
+  assert.equal(gate.isFrozen(1000 + AVATAR_SCROLL_RESUME_DELAY_MS - 1), true)
+  assert.equal(gate.isFrozen(1000 + AVATAR_SCROLL_RESUME_DELAY_MS), false)
+})

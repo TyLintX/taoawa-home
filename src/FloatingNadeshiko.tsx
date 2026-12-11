@@ -54,10 +54,20 @@ export default function FloatingNadeshiko() {
       const r = el.getBoundingClientRect(), s = getComputedStyle(el)
       return r.width > 2 && r.height > 2 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > .03 && r.bottom > v.top && r.right > v.left && r.top < v.top + v.height && r.left < v.left + v.width
     })
-    const rank = candidates.map(c => {
+    const maxLeft = v.left + v.width - w - pad, maxTop = v.top + v.height - h - pad
+    for (const el of nodes) {
+      const b = el.getBoundingClientRect()
+      const nearby = [
+        { left: b.left - w - pad, top: b.top }, { left: b.right + pad, top: b.top },
+        { left: b.left, top: b.top - h - pad }, { left: b.left, top: b.bottom + pad },
+      ]
+      for (const p of nearby) candidates.push({ corner: p.left < v.left + v.width / 2 ? "bl" : "br", left: Math.max(v.left + pad, Math.min(maxLeft, p.left)), top: Math.max(v.top + pad, Math.min(maxTop, p.top)) })
+    }
+    const unique = [...new Map(candidates.map(c => [`${Math.round(c.left)}:${Math.round(c.top)}`, c])).values()]
+    const rank = unique.map(c => {
       const r = { left: c.left, top: c.top, right: c.left + w, bottom: c.top + h }
       let score = 0, content = false
-      for (const el of nodes) { const b = el.getBoundingClientRect(); const area = Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left)) * Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)); if (area) { score += area * 5; content = true } }
+      for (const el of nodes) { const b = el.getBoundingClientRect(); const area = Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left)) * Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)); if (area) { score += area * 100; content = true } }
       for (const el of document.querySelectorAll<HTMLElement>("main, [class*='scroll'], [style*='overflow']")) { const b = el.getBoundingClientRect(); if (b.width > w && b.height > h && b.bottom > v.top && b.top < v.top + v.height) { const area = Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left)) * Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)); if (area > 3000) { score += area * .12; content = true } } }
       const p = pointer.current
       if (p.x > r.left - 40 && p.x < r.right + 40 && p.y > r.top - 40 && p.y < r.bottom + 40) score += 90000
@@ -104,13 +114,23 @@ export default function FloatingNadeshiko() {
       }
       scan(); schedule(350)
     }
+    const wheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < 40 && Math.abs(event.deltaX) < 40) return
+      scrollGate.current.hold(performance.now())
+      window.clearTimeout(resumeTimer)
+      resumeTimer = window.setTimeout(() => { scan(); schedule(0) }, AVATAR_SCROLL_RESUME_DELAY_MS + 20)
+    }
+    const scrollSettled = () => {
+      window.clearTimeout(resumeTimer)
+      resumeTimer = window.setTimeout(() => { scan(); schedule(0) }, AVATAR_SCROLL_RESUME_DELAY_MS + 20)
+    }
     const pointerMove = (e: PointerEvent) => { pointer.current = { x: e.clientX, y: e.clientY } }
     const interval = window.setInterval(() => { scan(); schedule(0) }, 2200)
     const observer = new ResizeObserver(scan); observer.observe(document.documentElement)
-    window.addEventListener("resize", resize, { passive: true }); window.addEventListener("scroll", scroll, { passive: true, capture: true }); window.addEventListener("pointermove", pointerMove, { passive: true })
+    window.addEventListener("resize", resize, { passive: true }); window.addEventListener("scroll", scroll, { passive: true, capture: true }); window.addEventListener("wheel", wheel, { passive: true }); window.addEventListener("scrollend", scrollSettled, { passive: true }); window.addEventListener("pointermove", pointerMove, { passive: true })
     window.visualViewport?.addEventListener("resize", scan, { passive: true }); window.visualViewport?.addEventListener("scroll", scan, { passive: true })
     const visible = () => { if (document.visibilityState === "visible") schedule(0) }; document.addEventListener("visibilitychange", visible)
-    return () => { window.clearInterval(interval); window.clearTimeout(prefetchTimer); window.clearTimeout(resumeTimer); observer.disconnect(); motion.removeEventListener?.("change", onMotion); window.removeEventListener("resize", resize); window.removeEventListener("scroll", scroll, true); window.removeEventListener("pointermove", pointerMove); window.visualViewport?.removeEventListener("resize", scan); window.visualViewport?.removeEventListener("scroll", scan); document.removeEventListener("visibilitychange", visible); window.clearTimeout(pressTimer.current); abort.current?.abort() }
+    return () => { window.clearInterval(interval); window.clearTimeout(prefetchTimer); window.clearTimeout(resumeTimer); observer.disconnect(); motion.removeEventListener?.("change", onMotion); window.removeEventListener("resize", resize); window.removeEventListener("scroll", scroll, true); window.removeEventListener("wheel", wheel); window.removeEventListener("scrollend", scrollSettled); window.removeEventListener("pointermove", pointerMove); window.visualViewport?.removeEventListener("resize", scan); window.visualViewport?.removeEventListener("scroll", scan); document.removeEventListener("visibilitychange", visible); window.clearTimeout(pressTimer.current); abort.current?.abort() }
   }, [buildActions, menuOpen, scan])
 
   useEffect(() => {
