@@ -92,6 +92,7 @@ import {
   type Thought,
 } from "@/lib/portfolio"
 import { useTheme } from "@/components/theme"
+import FloatingNadeshiko from "@/FloatingNadeshiko"
 
 const KIND_LABEL = {
   product: "产品",
@@ -1690,7 +1691,7 @@ export function Portfolio() {
         </GlassDialogContent>
       </GlassDialog>
       <GlassToaster />
-      <FloatingTaoAvatar />
+      <FloatingNadeshiko />
     </>
   )
 }
