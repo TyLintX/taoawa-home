@@ -298,6 +298,7 @@ function FloatingTaoAvatar() {
         body: JSON.stringify({ title: "桃绿 — 个人主页", section: sections.some((item) => item.id === section) ? section : sections[0]?.id ?? "intro", candidates }),
         signal: controller.signal,
         credentials: "omit",
+        referrerPolicy: "no-referrer",
       })
       if (!response.ok) throw new Error(`Recommendation HTTP ${response.status}`)
       const result: unknown = await response.json()
