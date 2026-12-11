@@ -1,4 +1,6 @@
 {
   "title": "桃绿",
-  "card": "custom"
+  "card": "custom",
+  "imageWidth": 1200,
+  "imageHeight": 630
 }
