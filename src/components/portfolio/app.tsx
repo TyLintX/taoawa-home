@@ -72,6 +72,7 @@ import { GlassTabs } from "@/components/liquid-glass/glass-tabs"
 import { toast } from "@/components/liquid-glass/glass-toast"
 import { GlassToaster } from "@/components/liquid-glass/glass-toast"
 import { giveHearts, readHearts } from "@/lib/hearts"
+import { askPageSearch, getVisiblePageContext } from "@/lib/avatar-page-search"
 import { getGlassEngine, setGlassTempo, type GlassTempo } from "@/components/liquid-glass/engine"
 import { pullPage, sweepPage, warmSweep } from "@/components/liquid-glass/glass-sweep"
 import { Icon } from "@/components/liquid-glass/controls/Icon"
@@ -245,6 +246,11 @@ function FloatingTaoAvatar() {
   const [placement, setPlacement] = useState<{ left: number; top: number } | null>(null)
   const [quickActions, setQuickActions] = useState<{ label: string; target: string }[] | null>(null)
   const [activeQuickActionIndex, setActiveQuickActionIndex] = useState(0)
+  const [aiSearchOpen, setAiSearchOpen] = useState(false)
+  const [aiQuestion, setAiQuestion] = useState("")
+  const [aiAnswer, setAiAnswer] = useState("")
+  const [aiError, setAiError] = useState("")
+  const [aiLoading, setAiLoading] = useState(false)
   const holdTimer = useRef<number | null>(null)
   const holdOrigin = useRef<{ x: number; y: number } | null>(null)
   const openedByHold = useRef(false)
@@ -271,6 +277,7 @@ function FloatingTaoAvatar() {
     // the target is resolved only when selected, so hydration timing cannot
     // change the candidate IDs between recommendation and display.
     actions.push({ label: "打开搜索", target: "__search" })
+    actions.push({ label: "AI 搜索本页", target: "__ai-search" })
     actions.push({ label: "返回顶部", target: "__top" })
     const active = [...sections].reverse().find((section) => {
       const node = document.getElementById(section.id)
@@ -278,7 +285,7 @@ function FloatingTaoAvatar() {
     })
     const section = active?.id ?? sections[0]?.id ?? "intro"
     const signature = `${section}|${actions.map((action) => action.target).join(",")}`
-    return { actions: actions.slice(0, 5), section, signature }
+    return { actions: actions.slice(0, 6), section, signature }
   }
   const prefetchQuickActionRecommendation = async () => {
     const { actions, section, signature } = getQuickActionContext()
@@ -323,7 +330,7 @@ function FloatingTaoAvatar() {
     const orderedActions = order ? order.flatMap((id) => byTarget.has(id) ? [byTarget.get(id)!] : []) : actions
     activeQuickAction.current = 0
     setActiveQuickActionIndex(0)
-    setQuickActions(orderedActions.slice(0, 5))
+    setQuickActions(orderedActions.slice(0, 6))
   }
 
   useEffect(() => {
@@ -344,8 +351,12 @@ function FloatingTaoAvatar() {
       return
     }
     if (target === "__search") {
-      const search = document.querySelector<HTMLElement>("[aria-label*='搜索'], [data-search-trigger]")
-      search?.click()
+      const search = document.querySelector<HTMLInputElement>("[data-glass-host] input[aria-label='搜索作品集']")
+      if (search) { search.focus(); search.click() }
+      return
+    }
+    if (target === "__ai-search") {
+      setAiQuestion(""); setAiAnswer(""); setAiError(""); setAiSearchOpen(true)
       return
     }
     const node = document.getElementById(target)
@@ -639,9 +650,35 @@ function FloatingTaoAvatar() {
         {clientReady && <BotAvatar ref={avatar} pack="/avatar/nadeshiko.json" track="page" fallback="/avatar/nadeshiko-flat.webp" aria-hidden="true" onLoad={() => setLoaded(true)} style={{ display: "block", width: "100%", height: "100%" }} />}
       </button>
       {!quickActions && <span aria-hidden className="pointer-events-none absolute -top-1 right-0 size-2 animate-pulse rounded-full bg-[#0071e3]/70 motion-reduce:animate-none" />}
-      {quickActions && <div role="menu" aria-label="页面快捷操作" className="avatar-quick-menu-enter pointer-events-auto absolute bottom-[calc(100%+0.5rem)] right-0 flex max-h-[55vh] min-w-44 flex-col gap-1 overflow-auto rounded-2xl border border-white/40 bg-white/75 p-2 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/80" onPointerDown={(event) => event.stopPropagation()}>
+      {quickActions && <div role="menu" aria-label="页面快捷操作" className="avatar-quick-menu-enter pointer-events-auto absolute bottom-[calc(100%+0.5rem)] right-0 flex max-h-[55vh] min-w-48 flex-col gap-1 overflow-auto rounded-2xl border border-white/65 bg-white/75 p-2 shadow-[0_16px_48px_rgb(35_28_20/0.2),inset_0_1px_0_rgb(255_255_255/0.8)] backdrop-blur-2xl dark:border-white/20 dark:bg-neutral-900/75 dark:shadow-[0_18px_52px_rgb(0_0_0/0.48),inset_0_1px_0_rgb(255_255_255/0.12)]" onPointerDown={(event) => event.stopPropagation()}>
         {quickActions.map((action, index) => <button key={`${action.target}-${index}`} style={{ animationDelay: `${Math.min(index * 42, 210)}ms` }} type="button" role="menuitem" aria-current={activeQuickActionIndex === index ? "true" : undefined} data-active={activeQuickActionIndex === index ? "true" : undefined} data-avatar-quick-index={index} className={`avatar-quick-option-enter rounded-xl px-3 py-2 text-left text-sm text-ink transition-[background-color,transform,box-shadow] duration-200 ease-out hover:translate-x-0.5 hover:bg-black/5 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0071e3] dark:text-ink-dark dark:hover:bg-white/10 ${activeQuickActionIndex === index ? "translate-x-0.5 scale-[1.015] bg-black/10 shadow-sm dark:bg-white/15" : ""}`} onPointerEnter={() => { activeQuickAction.current = index; setActiveQuickActionIndex(index) }} onClick={() => runQuickAction(action.target)}>{action.label}</button>)}
       </div>}
+      <GlassDialog open={aiSearchOpen} onOpenChange={setAiSearchOpen}>
+        <GlassDialogContent className="w-[min(28rem,calc(100vw-2rem))]">
+          <GlassDialogIcon><Sparkles /></GlassDialogIcon>
+          <GlassDialogTitle>AI 搜索本页</GlassDialogTitle>
+          <GlassDialogDescription>提交后，当前页面可见文本（最多 10,000 字符）及你的问题会发送到 DeepSeek 以生成回答。输入框内容、隐藏内容和头像菜单不会作为页面文本发送。</GlassDialogDescription>
+          <form className="grid gap-3" onSubmit={async (event) => {
+            event.preventDefault()
+            const question = aiQuestion.trim()
+            if (!question || aiLoading) return
+            setAiLoading(true); setAiError(""); setAiAnswer("")
+            try { setAiAnswer(await askPageSearch(question, (document.title || "当前页面").slice(0, 160), getVisiblePageContext())) }
+            catch (error) { setAiError(error instanceof Error ? error.message : "搜索失败，请稍后重试") }
+            finally { setAiLoading(false) }
+          }}>
+            <label className="text-sm font-medium" htmlFor="avatar-page-ai-question">你的问题</label>
+            <GlassInput id="avatar-page-ai-question" value={aiQuestion} maxLength={400} onChange={(event) => setAiQuestion(event.target.value)} placeholder="例如：这页主要介绍了什么？" aria-label="你的问题" />
+            {aiLoading && <p role="status" className="text-sm text-muted dark:text-muted-dark">正在搜索本页内容…</p>}
+            {aiError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{aiError}</p>}
+            {aiAnswer && <div aria-live="polite" className="max-h-56 overflow-auto whitespace-pre-wrap rounded-xl border border-black/10 bg-black/5 p-3 text-sm leading-relaxed dark:border-white/10 dark:bg-white/5">{aiAnswer}</div>}
+            <GlassDialogFooter>
+              <GlassDialogClose>关闭</GlassDialogClose>
+              <button type="submit" disabled={!aiQuestion.trim() || aiLoading} className="rounded-full bg-[#0088ff] px-5 py-2.5 text-sm font-medium text-white transition hover:brightness-95 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3]">{aiLoading ? "搜索中…" : "发送并搜索"}</button>
+            </GlassDialogFooter>
+          </form>
+        </GlassDialogContent>
+      </GlassDialog>
     </div>
   )
 }

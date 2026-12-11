@@ -62,15 +62,20 @@
 @keyframes avatar-quick-menu-enter {
   0% {
     opacity: 0;
-    transform: translate3d(10px, 12px, 0) scale(0.94);
+    transform: translate3d(8px, 10px, 0) scale(0.965);
+    filter: blur(5px) brightness(1.04);
+    box-shadow: 0 0 0 rgb(110 180 255 / 0%);
   }
-  68% {
+  45% {
     opacity: 1;
-    transform: translate3d(-1px, -1px, 0) scale(1.015);
+    filter: blur(0) brightness(1.02);
+    box-shadow: 0 0 32px rgb(110 180 255 / 15%);
   }
   100% {
     opacity: 1;
     transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0) brightness(1);
+    box-shadow: 0 0 22px rgb(110 180 255 / 8%);
   }
 }
 
@@ -92,6 +97,14 @@
 
 .avatar-quick-option-enter {
   animation: avatar-quick-option-enter 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.avatar-quick-option-enter:focus-visible {
+  outline: 2px solid #3291ff;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px rgb(50 145 255 / 14%);
+}
+.dark .avatar-quick-menu-enter {
+  box-shadow: 0 18px 52px rgb(0 0 0 / 48%), 0 0 24px rgb(70 145 255 / 11%), inset 0 1px 0 rgb(255 255 255 / 12%);
 }
 
 @media (prefers-reduced-motion: reduce) {
