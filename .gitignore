@@ -1,0 +1,41 @@
+# Dependencies and generated output
+node_modules/
+.output/
+dist/
+build/
+coverage/
+.pglite-local/
+
+# Local databases and runtime state
+*.db
+*.sqlite
+*.sqlite3
+*.dump
+*.backup
+*.log
+*.pid
+.DS_Store
+
+# Environment files and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Local-only QA screenshots, source portraits, and temporary check scripts
+/home-*.png
+/avatar-maker-poses.png
+/public/avatar/home-profile.png
+/public/avatar/tao-front.png
+/public/avatar/tao-no-bangs.png
+/public/avatar/tao-pack.json
+/scripts/deploy-grok-profile.sh
+/scripts/grok-profile-qa.mjs
+/check-*.cjs
+
+# Editor and OS state
+.vscode/
+.idea/

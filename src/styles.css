@@ -1,0 +1,193 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Noto Sans SC", "Outfit", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Noto Serif SC", "Fraunces", ui-serif, Georgia, serif;
+  --color-bg: #f3efe6;
+  --color-bg-dark: #101114;
+  --color-ink: #1c1917;
+  --color-ink-dark: #f6f1e8;
+  --color-muted: #6f675e;
+  --color-muted-dark: #b7b0a6;
+  --color-line: #e4ddd0;
+  --color-line-dark: #2a2c31;
+  --color-on-accent: #ffffff;
+  --color-accent: #c45d6e;
+  --color-coral: #ff7a59;
+  --color-gold: #e7b15a;
+  --color-mint: #3cba8b;
+  --radius-card: 1.75rem;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    overflow-x: clip;
+  }
+
+  html.dark {
+    color-scheme: dark;
+    background: var(--color-bg-dark);
+    color: var(--color-ink-dark);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    text-rendering: optimizeLegibility;
+  }
+
+  html.dark body {
+    background: var(--color-bg-dark);
+    color: var(--color-ink-dark);
+  }
+
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-accent) 35%, white);
+  }
+}
+
+.glass-panel {
+  background: rgb(255 255 255 / 0.92);
+  border: 1px solid rgb(0 0 0 / 0.08);
+  box-shadow: none;
+}
+
+.dark .glass-panel {
+  background: rgb(28 28 30 / 0.92);
+  border-color: rgb(255 255 255 / 0.12);
+  box-shadow: none;
+}
+
+.stage {
+  background:
+    linear-gradient(
+      180deg,
+      rgb(243 239 230 / 0.2) 0%,
+      rgb(243 239 230 / 0.46) 24%,
+      rgb(243 239 230 / 0.74) 62%,
+      rgb(243 239 230 / 0.86) 100%
+    );
+}
+
+.dark .stage {
+  background:
+    radial-gradient(130% 100% at 50% 0%, rgb(8 10 18 / 0.2), rgb(8 10 18 / 0.42) 48%, rgb(8 10 18 / 0.62) 100%);
+}
+
+/* One height with the sticky bar: the section starts just under it, so the previous
+   control cannot peek out as a broken pill. */
+.anchor {
+  scroll-margin-top: 7.75rem;
+}
+
+@keyframes loadbar {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(280%);
+  }
+}
+
+.glass-load-bar {
+  animation: loadbar 1s ease-in-out infinite;
+}
+
+/* Segmented bars share the row's full width, at the same 48px as search. */
+.bar-tabs[data-glass-host],
+.bar-tabs [data-glass-host] {
+  display: flex;
+  width: 100%;
+}
+.bar-tabs[data-glass-host] > button,
+.bar-tabs [data-glass-host] > button,
+.bar-tabs[data-glass-host] > [role="radio"],
+.bar-tabs [data-glass-host] > [role="radio"] {
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+  padding-inline: 0.5rem;
+}
+
+/* A glassy editorial card for an attributed AI perspective. */
+.grok-profile-panel {
+  border-color: rgb(255 255 255 / 0.68);
+  background: linear-gradient(132deg, rgb(255 255 255 / 0.63), rgb(250 239 235 / 0.55) 58%, rgb(242 236 249 / 0.52));
+  -webkit-backdrop-filter: blur(28px) saturate(1.55);
+  backdrop-filter: blur(28px) saturate(1.55);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.82), 0 18px 50px rgb(106 76 91 / 0.08);
+}
+.dark .grok-profile-panel {
+  border-color: rgb(255 255 255 / 0.16);
+  background: linear-gradient(132deg, rgb(40 39 47 / 0.64), rgb(61 43 52 / 0.60) 58%, rgb(48 40 59 / 0.58));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), 0 20px 54px rgb(0 0 0 / 0.22);
+}
+.grok-profile-header { display: flex; align-items: flex-start; gap: 1rem; }
+.grok-profile-quote { margin-top: 1.4rem; padding-left: 1rem; border-left: 3px solid rgb(165 79 96 / 0.5); color: #78404e; font-family: var(--font-serif); font-size: clamp(1.25rem, 2.3vw, 1.6rem); font-weight: 600; line-height: 1.55; letter-spacing: -0.01em; }
+.dark .grok-profile-quote { color: #f3cbd2; border-color: rgb(241 169 181 / 0.55); }
+.grok-profile-caption { margin-top: 0.55rem; color: var(--color-muted); font-size: 0.8125rem; line-height: 1.7; }
+.dark .grok-profile-caption { color: var(--color-muted-dark); }
+.grok-profile-traits { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 1.2rem; }
+.grok-profile-traits li { padding: 0.28rem 0.7rem; border: 1px solid rgb(165 79 96 / 0.16); border-radius: 999px; color: #93495a; background: rgb(255 255 255 / 0.52); font-size: 0.8125rem; font-weight: 600; }
+.dark .grok-profile-traits li { color: #f3bdc5; border-color: rgb(241 169 181 / 0.2); background: rgb(255 255 255 / 0.05); }
+.grok-profile-details { margin-top: 1.45rem; border-top: 1px solid rgb(92 65 69 / 0.12); }
+.dark .grok-profile-details { border-color: rgb(255 255 255 / 0.13); }
+.grok-profile-details summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-top: 1.05rem; cursor: pointer; list-style: none; color: #964b5b; font-size: 0.85rem; font-weight: 600; }
+.grok-profile-details summary::-webkit-details-marker { display: none; }
+.grok-profile-details summary:focus-visible { outline: 2px solid #0071e3; outline-offset: 5px; border-radius: 2px; }
+.dark .grok-profile-details summary { color: #f1a9b5; }
+.grok-profile-arrow { font-size: 1rem; transition: transform 180ms ease; }
+.grok-profile-details[open] .grok-profile-arrow { transform: rotate(90deg); }
+.grok-profile-content { padding-top: 1.35rem; }
+.grok-profile-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem 1.5rem; }
+.grok-profile-facts div { min-width: 0; }
+.grok-profile-facts dt, .grok-profile-lists h3 { color: var(--color-muted); font-size: 0.8125rem; font-weight: 600; }
+.dark .grok-profile-facts dt, .dark .grok-profile-lists h3 { color: var(--color-muted-dark); }
+.grok-profile-facts dd { margin-top: 0.25rem; font-size: 1rem; font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; }
+.grok-profile-lists { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.4rem; margin-top: 1.45rem; }
+.grok-profile-lists ul { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.55rem; }
+.grok-profile-lists li { padding: 0.25rem 0.55rem; border-radius: 0.5rem; background: rgb(86 62 67 / 0.06); font-size: 0.8125rem; line-height: 1.5; }
+.dark .grok-profile-lists li { background: rgb(255 255 255 / 0.08); }
+@media (max-width: 480px) {
+  .grok-profile-lists { grid-template-columns: 1fr; }
+  .grok-profile-facts { gap: 0.85rem 0.75rem; }
+  .grok-profile-quote { font-size: 1.25rem; }
+}
+@media (prefers-reduced-motion: reduce) { .grok-profile-arrow { transition: none; } }
+
+/* Keep full glass on iOS; reduce large-area blur on Android and other small
+   touch devices. Desktop and small Liquid Glass controls remain unchanged. */
+@media (max-width: 768px) and (pointer: coarse) {
+  html:not([data-mobile-os="ios"]) .backdrop-blur-xl {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: rgb(255 255 255 / 0.96);
+  }
+
+  html:not([data-mobile-os="ios"]) .grok-profile-panel {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: linear-gradient(132deg, rgb(255 255 255 / 0.96), rgb(250 239 235 / 0.95) 58%, rgb(242 236 249 / 0.94));
+  }
+
+  html:not([data-mobile-os="ios"]).dark .backdrop-blur-xl {
+    background-color: rgb(20 20 23 / 0.96);
+  }
+
+  html:not([data-mobile-os="ios"]).dark .grok-profile-panel {
+    background: linear-gradient(132deg, rgb(40 39 47 / 0.97), rgb(61 43 52 / 0.96) 58%, rgb(48 40 59 / 0.95));
+  }
+}
