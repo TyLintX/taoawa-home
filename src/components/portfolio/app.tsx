@@ -576,6 +576,19 @@ function FloatingTaoAvatar() {
     }
   }, [clientReady])
 
+  useEffect(() => {
+    if (!quickActions) return
+    const dismissOutside = (event: PointerEvent) => {
+      const target = event.target
+      if (target instanceof Node && container.current?.contains(target)) return
+      setQuickActions(null)
+      openedByHold.current = false
+      suppressAvatarClick.current = false
+    }
+    document.addEventListener("pointerdown", dismissOutside, true)
+    return () => document.removeEventListener("pointerdown", dismissOutside, true)
+  }, [quickActions])
+
   return (
     <div ref={container} data-floating-avatar="" className="pointer-events-none fixed z-50 transition-[left,top,opacity] duration-100 motion-reduce:transition-none" style={{ left: placement?.left ?? "auto", top: placement?.top ?? "auto", right: placement ? "auto" : "0.75rem", bottom: placement ? "auto" : "calc(env(safe-area-inset-bottom) + 1rem)", visibility: placement ? "visible" : "hidden", opacity: "var(--avatar-obstruction-opacity, 1)" }} onPointerMove={(event) => {
       if (holdOrigin.current && holdTimer.current !== null && Math.hypot(event.clientX - holdOrigin.current.x, event.clientY - holdOrigin.current.y) > 12) cancelHold()
