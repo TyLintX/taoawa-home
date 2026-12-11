@@ -612,7 +612,7 @@ function FloatingTaoAvatar() {
         container.current?.querySelectorAll<HTMLElement>("[data-avatar-quick-index]")[activeQuickAction.current]?.focus()
       }
     }}>
-      <button type="button" className="pointer-events-auto relative block size-24 touch-none cursor-pointer overflow-hidden rounded-3xl border border-black/10 bg-white/85 p-1.5 shadow-lg backdrop-blur-sm transition-transform hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-white/15 dark:bg-neutral-900/85 sm:size-28" aria-label="和动态头像互动；长按打开快捷菜单" aria-haspopup="menu" aria-expanded={!!quickActions} title="点我互动" onPointerDown={(event) => {
+      <button type="button" className="pointer-events-auto relative block size-24 touch-none select-none cursor-pointer overflow-hidden rounded-3xl border border-black/10 bg-white/85 p-1.5 shadow-lg backdrop-blur-sm transition-transform hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-white/15 dark:bg-neutral-900/85 sm:size-28" style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" }} aria-label="和动态头像互动；长按打开快捷菜单" aria-haspopup="menu" aria-expanded={!!quickActions} title="点我互动" onPointerDown={(event) => {
         if (event.button !== 0) return
         event.currentTarget.setPointerCapture(event.pointerId)
         holdOrigin.current = { x: event.clientX, y: event.clientY }
@@ -622,7 +622,7 @@ function FloatingTaoAvatar() {
         if (quickActions) { setQuickActions(null); return }
         resetIdle.current(); const choices = ["happy", "nod", "shake", "blink2", "angry"].filter((action) => action !== avatarAction.current); const action = choices[Math.floor(Math.random() * choices.length)] ?? "happy"; avatarAction.current = action; avatar.current?.play(action)
       }} onContextMenu={(event) => { event.preventDefault(); openedByHold.current = true; openQuickActions() }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); openedByHold.current = false; openQuickActions() } }}>
-        <img className={`absolute inset-1.5 size-[calc(100%-0.75rem)] object-contain ${loaded ? "invisible" : ""}`} src="/avatar/nadeshiko-flat.webp" alt="" width={112} height={112} />
+        <img className={`absolute inset-1.5 size-[calc(100%-0.75rem)] object-contain ${loaded ? "invisible" : ""}`} src="/avatar/nadeshiko-flat.webp" alt="" width={112} height={112} draggable={false} />
         {clientReady && <BotAvatar ref={avatar} pack="/avatar/nadeshiko.json" track="page" fallback="/avatar/nadeshiko-flat.webp" aria-hidden="true" onLoad={() => setLoaded(true)} style={{ display: "block", width: "100%", height: "100%" }} />}
       </button>
       {!quickActions && <span aria-hidden className="pointer-events-none absolute -top-1 right-0 size-2 animate-pulse rounded-full bg-[#0071e3]/70 motion-reduce:animate-none" />}
