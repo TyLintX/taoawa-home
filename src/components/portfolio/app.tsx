@@ -243,7 +243,118 @@ function FloatingTaoAvatar() {
   const [clientReady, setClientReady] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [placement, setPlacement] = useState<{ left: number; top: number } | null>(null)
+  const [quickActions, setQuickActions] = useState<{ label: string; target: string }[] | null>(null)
+  const [activeQuickActionIndex, setActiveQuickActionIndex] = useState(0)
+  const holdTimer = useRef<number | null>(null)
+  const holdOrigin = useRef<{ x: number; y: number } | null>(null)
+  const openedByHold = useRef(false)
+  const suppressAvatarClick = useRef(false)
+  const activeQuickAction = useRef(0)
+  const recommendationCache = useRef(new Map<string, string[]>())
+  const recommendationInFlight = useRef(new Set<string>())
+  const recommendationRetryAfter = useRef(new Map<string, number>())
   useEffect(() => setClientReady(true), [])
+
+  const getQuickActionContext = () => {
+    const seen = new Set<string>()
+    const visibleSections = sections.flatMap((section) => {
+      const node = document.getElementById(section.id)
+      if (!node) return []
+      const rect = node.getBoundingClientRect()
+      if (rect.bottom <= 0 || rect.top >= window.innerHeight) return []
+      seen.add(section.id)
+      return [{ label: `当前：${section.label}`, target: section.id }]
+    })
+    const upcoming = sections.filter((section) => !seen.has(section.id)).slice(0, 2).map((section) => ({ label: `前往${section.label}`, target: section.id }))
+    const actions: { label: string; target: string }[] = [...visibleSections.slice(0, 2), ...upcoming]
+    // Include this safe local action in both the prefetch and menu contexts;
+    // the target is resolved only when selected, so hydration timing cannot
+    // change the candidate IDs between recommendation and display.
+    actions.push({ label: "打开搜索", target: "__search" })
+    actions.push({ label: "返回顶部", target: "__top" })
+    const active = [...sections].reverse().find((section) => {
+      const node = document.getElementById(section.id)
+      return node && node.getBoundingClientRect().top <= 140
+    })
+    const section = active?.id ?? sections[0]?.id ?? "intro"
+    const signature = `${section}|${actions.map((action) => action.target).join(",")}`
+    return { actions: actions.slice(0, 5), section, signature }
+  }
+  const prefetchQuickActionRecommendation = async () => {
+    const { actions, section, signature } = getQuickActionContext()
+    if (recommendationCache.current.has(signature) || recommendationInFlight.current.has(signature)) return
+    if ((recommendationRetryAfter.current.get(signature) ?? 0) > Date.now()) return
+    recommendationInFlight.current.add(signature)
+    const candidates = actions.map(({ label, target }) => ({
+      id: target.slice(0, 40),
+      label: label.replace(/[\u0000-\u001f]/g, "").slice(0, 48),
+    }))
+    const controller = new AbortController()
+    const timeout = window.setTimeout(() => controller.abort(), 7000)
+    try {
+      const response = await fetch("/_avatar/recommend", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "桃绿 — 个人主页", section: sections.some((item) => item.id === section) ? section : sections[0]?.id ?? "intro", candidates }),
+        signal: controller.signal,
+        credentials: "omit",
+      })
+      if (!response.ok) throw new Error(`Recommendation HTTP ${response.status}`)
+      const result: unknown = await response.json()
+      if (!result || typeof result !== "object" || (result as { source?: unknown }).source !== "ai" || !Array.isArray((result as { order?: unknown }).order)) throw new Error("Invalid recommendation response")
+      const candidateIds = new Set(candidates.map((candidate) => candidate.id))
+      const order = (result as { order: unknown[] }).order
+      if (order.length !== candidates.length || order.some((id) => typeof id !== "string" || !candidateIds.has(id)) || new Set(order).size !== order.length) throw new Error("Incomplete recommendation order")
+      recommendationCache.current.set(signature, order as string[])
+      recommendationRetryAfter.current.delete(signature)
+    } catch {
+      // The synchronous local menu remains available when recommendation is unavailable.
+      recommendationRetryAfter.current.set(signature, Date.now() + 30_000)
+    } finally {
+      window.clearTimeout(timeout)
+      recommendationInFlight.current.delete(signature)
+    }
+  }
+  const openQuickActions = () => {
+    const { actions, signature } = getQuickActionContext()
+    const order = recommendationCache.current.get(signature)
+    const byTarget = new Map(actions.map((action) => [action.target, action]))
+    const orderedActions = order ? order.flatMap((id) => byTarget.has(id) ? [byTarget.get(id)!] : []) : actions
+    activeQuickAction.current = 0
+    setActiveQuickActionIndex(0)
+    setQuickActions(orderedActions.slice(0, 5))
+  }
+
+  useEffect(() => {
+    if (!clientReady) return
+    let timer = 0
+    const schedule = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => { void prefetchQuickActionRecommendation() }, 1400)
+    }
+    schedule()
+    window.addEventListener("scroll", schedule, { passive: true })
+    return () => { window.clearTimeout(timer); window.removeEventListener("scroll", schedule) }
+  }, [clientReady])
+  const runQuickAction = (target: string) => {
+    setQuickActions(null)
+    if (target === "__top") {
+      window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
+      return
+    }
+    if (target === "__search") {
+      const search = document.querySelector<HTMLElement>("[aria-label*='搜索'], [data-search-trigger]")
+      search?.click()
+      return
+    }
+    const node = document.getElementById(target)
+    if (node) go(target)
+  }
+  const cancelHold = () => {
+    if (holdTimer.current !== null) window.clearTimeout(holdTimer.current)
+    holdTimer.current = null
+    holdOrigin.current = null
+  }
 
   useEffect(() => {
     const root = container.current
@@ -254,7 +365,7 @@ function FloatingTaoAvatar() {
     safe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)"
     document.body.appendChild(safe)
     const dialogSelector = "[role='dialog'], dialog[open], [aria-modal='true'], [data-state='open'][data-radix-popper-content-wrapper], [data-glass-popup], [data-glass-dialog]"
-    const controlSelector = "a[href], button, input, textarea, select, summary, [role='button'], [role='link'], [role='textbox'], [role='slider'], [role='switch'], [role='checkbox'], [role='radio'], [tabindex]:not([tabindex='-1']), [contenteditable='true']"
+    const controlSelector = "a[href], button, input, textarea, select, summary, label, [role='button'], [role='link'], [role='textbox'], [role='searchbox'], [role='combobox'], [role='slider'], [role='switch'], [role='checkbox'], [role='radio'], [role='menuitem'], [role='option'], [role='tab'], [role='treeitem'], [role='gridcell'], [tabindex]:not([tabindex='-1']), [contenteditable='true']"
     const candidateSelector = `${dialogSelector}, ${controlSelector}`
     const tracked = new Set<HTMLElement>()
     const visible = new Set<HTMLElement>()
@@ -329,11 +440,30 @@ function FloatingTaoAvatar() {
         const clear = (point: { left: number; top: number }) => !obstacles.some((rect) =>
           point.left < rect.right && point.left + width > rect.left && point.top < rect.bottom && point.top + height > rect.top,
         )
-        candidates.sort((a, b) => Math.hypot(x1 - a.left, y1 - a.top) - Math.hypot(x1 - b.left, y1 - b.top))
-        const chosen = candidates.find(clear)
+        // Select the nearest clear point in one pass instead of sorting all
+        // generated candidates on every scroll frame.
+        let chosen: { left: number; top: number } | undefined
+        let bestDistance = Number.POSITIVE_INFINITY
+        for (const candidate of candidates) {
+          if (!clear(candidate)) continue
+          const dx = x1 - candidate.left
+          const dy = y1 - candidate.top
+          const distance = dx * dx + dy * dy
+          if (distance < bestDistance) {
+            bestDistance = distance
+            chosen = candidate
+          }
+        }
         if (!chosen) {
           setPlacement((old) => old === null ? old : null)
           return
+        }
+        const hits = document.elementsFromPoint(chosen.left + width / 2, chosen.top + height / 2)
+        const underlying = hits.find((hit) => hit !== root && !root.contains(hit))
+        const overText = !!underlying?.closest("p, h1, h2, h3, h4, li, blockquote, [data-readable-content]")
+        const opacity = overText ? "0.58" : "1"
+        if (root.style.getPropertyValue("--avatar-obstruction-opacity") !== opacity) {
+          root.style.setProperty("--avatar-obstruction-opacity", opacity)
         }
         setPlacement((old) => old?.left === chosen.left && old.top === chosen.top ? old : chosen)
       })
@@ -349,14 +479,20 @@ function FloatingTaoAvatar() {
     })
     refreshTracked()
     const observer = new MutationObserver((records) => {
-      if (records.every((record) => record.target === root || root.contains(record.target) || record.target === safe || safe.contains(record.target))) return
       const shouldRefresh = records.some((record) => {
-        if (record.type === "attributes") return ["role", "tabindex", "href", "contenteditable", "aria-modal", "data-state"].includes(record.attributeName ?? "")
+        const target = record.target instanceof Element ? record.target : record.target.parentElement
+        if (!target || root.contains(target) || safe.contains(target)) return false
+        if (record.type === "attributes") {
+          const attribute = record.attributeName ?? ""
+          if (attribute === "class" || attribute === "style") return target.matches(candidateSelector) || target.matches(dialogSelector)
+          if (attribute === "aria-hidden" || attribute === "inert") return true
+          return ["role", "tabindex", "href", "contenteditable", "aria-modal", "data-state", "hidden", "open"].includes(attribute)
+        }
         if (record.type !== "childList") return false
         return [...record.addedNodes, ...record.removedNodes].some((node) => node instanceof Element && (node.matches(candidateSelector) || node.querySelector(candidateSelector) !== null))
       })
       if (shouldRefresh) refreshTracked()
-      schedule()
+      if (shouldRefresh) schedule()
     })
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "hidden", "aria-hidden", "aria-modal", "open", "inert", "role", "tabindex", "href", "contenteditable", "data-state"] })
     const resize = new ResizeObserver(schedule)
@@ -383,7 +519,6 @@ function FloatingTaoAvatar() {
 
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
     let idleTimer = 0
-    let lastScrollReaction = 0
     const actions = ["happy", "nod", "shake", "blink2", "angry"] as const
     const idleActions = ["nod", "shake", "blink2", "happy", "angry"] as const
     const playDifferent = (pool: readonly string[]) => {
@@ -395,7 +530,8 @@ function FloatingTaoAvatar() {
     const scheduleIdleAction = () => {
       window.clearTimeout(idleTimer)
       if (reducedMotion.matches) return
-      const delay = 12000 + Math.random() * 8000
+      // Keep the character lively without competing with the user's reading.
+      const delay = 30000 + Math.random() * 15000
       idleTimer = window.setTimeout(() => {
         if (!document.hidden && Date.now() - lastInteraction > delay - 500) {
           playDifferent(idleActions)
@@ -422,13 +558,6 @@ function FloatingTaoAvatar() {
       markInteraction()
       playDifferent(event.key === "Enter" ? ["nod", "happy", "blink2"] : ["shake", "angry", "blink2"])
     }
-    const onScroll = () => {
-      const now = Date.now()
-      if (now - lastScrollReaction < 1600) return
-      lastScrollReaction = now
-      markInteraction()
-      playDifferent(["nod", "shake", "blink2", "happy"])
-    }
     const onMotionPreferenceChange = () => {
       if (reducedMotion.matches) window.clearTimeout(idleTimer)
       else scheduleIdleAction()
@@ -437,23 +566,68 @@ function FloatingTaoAvatar() {
     reducedMotion.addEventListener("change", onMotionPreferenceChange)
     document.addEventListener("click", onClick)
     document.addEventListener("keydown", onKeyDown)
-    window.addEventListener("scroll", onScroll, { passive: true })
     return () => {
       window.clearTimeout(idleTimer)
       resetIdle.current = () => {}
       reducedMotion.removeEventListener("change", onMotionPreferenceChange)
       document.removeEventListener("click", onClick)
       document.removeEventListener("keydown", onKeyDown)
-      window.removeEventListener("scroll", onScroll)
     }
   }, [clientReady])
 
   return (
-    <div ref={container} data-floating-avatar="" className="pointer-events-none fixed z-50 transition-[left,top] duration-200 motion-reduce:transition-none" style={{ left: placement?.left ?? "auto", top: placement?.top ?? "auto", right: placement ? "auto" : "0.75rem", bottom: placement ? "auto" : "calc(env(safe-area-inset-bottom) + 1rem)", visibility: placement ? "visible" : "hidden" }}>
-      <button type="button" className="pointer-events-auto relative block size-24 cursor-pointer overflow-hidden rounded-3xl border border-black/10 bg-white/85 p-1.5 shadow-lg backdrop-blur-sm transition-transform hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-white/15 dark:bg-neutral-900/85 sm:size-28" aria-label="和动态头像互动" title="点我互动" onClick={() => { resetIdle.current(); const choices = ["happy", "nod", "shake", "blink2", "angry"].filter((action) => action !== avatarAction.current); const action = choices[Math.floor(Math.random() * choices.length)] ?? "happy"; avatarAction.current = action; avatar.current?.play(action); }}>
+    <div ref={container} data-floating-avatar="" className="pointer-events-none fixed z-50 transition-[left,top,opacity] duration-100 motion-reduce:transition-none" style={{ left: placement?.left ?? "auto", top: placement?.top ?? "auto", right: placement ? "auto" : "0.75rem", bottom: placement ? "auto" : "calc(env(safe-area-inset-bottom) + 1rem)", visibility: placement ? "visible" : "hidden", opacity: "var(--avatar-obstruction-opacity, 1)" }} onPointerMove={(event) => {
+      if (holdOrigin.current && holdTimer.current !== null && Math.hypot(event.clientX - holdOrigin.current.x, event.clientY - holdOrigin.current.y) > 12) cancelHold()
+      if (quickActions) {
+        const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-avatar-quick-index]")
+        if (target) {
+          const index = Number(target.dataset.avatarQuickIndex)
+          if (activeQuickAction.current !== index) {
+            activeQuickAction.current = index
+            setActiveQuickActionIndex(index)
+          }
+        }
+      }
+    }} onPointerUp={(event) => {
+      cancelHold()
+      if (openedByHold.current && quickActions) {
+        const target = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-avatar-quick-index]")
+        if (target) {
+          const index = Number(target.dataset.avatarQuickIndex)
+          openedByHold.current = false
+          suppressAvatarClick.current = true
+          window.setTimeout(() => { suppressAvatarClick.current = false }, 0)
+          runQuickAction(quickActions[index]?.target ?? "__top")
+        } else {
+          window.setTimeout(() => { openedByHold.current = false; suppressAvatarClick.current = false }, 0)
+        }
+      }
+    }} onPointerCancel={() => { cancelHold(); openedByHold.current = false; suppressAvatarClick.current = false; setQuickActions(null) }} onKeyDown={(event) => {
+      if (event.key === "Escape") { setQuickActions(null); cancelHold(); openedByHold.current = false }
+      if (quickActions && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+        event.preventDefault()
+        activeQuickAction.current = (activeQuickAction.current + (event.key === "ArrowDown" ? 1 : quickActions.length - 1)) % quickActions.length
+        setActiveQuickActionIndex(activeQuickAction.current)
+        container.current?.querySelectorAll<HTMLElement>("[data-avatar-quick-index]")[activeQuickAction.current]?.focus()
+      }
+    }}>
+      <button type="button" className="pointer-events-auto relative block size-24 touch-none cursor-pointer overflow-hidden rounded-3xl border border-black/10 bg-white/85 p-1.5 shadow-lg backdrop-blur-sm transition-transform hover:scale-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-white/15 dark:bg-neutral-900/85 sm:size-28" aria-label="和动态头像互动；长按打开快捷菜单" aria-haspopup="menu" aria-expanded={!!quickActions} title="点我互动" onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.currentTarget.setPointerCapture(event.pointerId)
+        holdOrigin.current = { x: event.clientX, y: event.clientY }
+        holdTimer.current = window.setTimeout(() => { openedByHold.current = true; suppressAvatarClick.current = true; openQuickActions() }, 520)
+      }} onClick={(event) => {
+        if (suppressAvatarClick.current || openedByHold.current) { event.preventDefault(); suppressAvatarClick.current = false; openedByHold.current = false; return }
+        if (quickActions) { setQuickActions(null); return }
+        resetIdle.current(); const choices = ["happy", "nod", "shake", "blink2", "angry"].filter((action) => action !== avatarAction.current); const action = choices[Math.floor(Math.random() * choices.length)] ?? "happy"; avatarAction.current = action; avatar.current?.play(action)
+      }} onContextMenu={(event) => { event.preventDefault(); openedByHold.current = true; openQuickActions() }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); openedByHold.current = false; openQuickActions() } }}>
         <img className={`absolute inset-1.5 size-[calc(100%-0.75rem)] object-contain ${loaded ? "invisible" : ""}`} src="/avatar/nadeshiko-flat.webp" alt="" width={112} height={112} />
         {clientReady && <BotAvatar ref={avatar} pack="/avatar/nadeshiko.json" track="page" fallback="/avatar/nadeshiko-flat.webp" aria-hidden="true" onLoad={() => setLoaded(true)} style={{ display: "block", width: "100%", height: "100%" }} />}
       </button>
+      {!quickActions && <span aria-hidden className="pointer-events-none absolute -top-1 right-0 size-2 animate-pulse rounded-full bg-[#0071e3]/70 motion-reduce:animate-none" />}
+      {quickActions && <div role="menu" aria-label="页面快捷操作" className="pointer-events-auto absolute bottom-[calc(100%+0.5rem)] right-0 flex max-h-[55vh] min-w-44 flex-col gap-1 overflow-auto rounded-2xl border border-white/40 bg-white/75 p-2 shadow-xl backdrop-blur-xl dark:border-white/15 dark:bg-neutral-900/80" onPointerDown={(event) => event.stopPropagation()}>
+        {quickActions.map((action, index) => <button key={`${action.target}-${index}`} type="button" role="menuitem" aria-current={activeQuickActionIndex === index ? "true" : undefined} data-active={activeQuickActionIndex === index ? "true" : undefined} data-avatar-quick-index={index} className={`rounded-xl px-3 py-2 text-left text-sm text-ink hover:bg-black/5 focus-visible:outline-2 focus-visible:outline-[#0071e3] dark:text-ink-dark dark:hover:bg-white/10 ${activeQuickActionIndex === index ? "bg-black/10 dark:bg-white/15" : ""}`} onPointerEnter={() => { activeQuickAction.current = index; setActiveQuickActionIndex(index) }} onClick={() => runQuickAction(action.target)}>{action.label}</button>)}
+      </div>}
     </div>
   )
 }
