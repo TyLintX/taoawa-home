@@ -269,6 +269,7 @@ function FloatingTaoAvatar() {
   const recommendationInFlight = useRef(new Set<string>())
   const recommendationRetryAfter = useRef(new Map<string, number>())
   useEffect(() => setClientReady(true), [])
+  useEffect(() => { if (!aiSearchOpen) return; const sync = () => { const vv = window.visualViewport; document.documentElement.style.setProperty("--avatar-search-vv-top", `${vv?.offsetTop ?? 0}px`); document.documentElement.style.setProperty("--avatar-search-vv-height", `${vv?.height && vv.height > 0 ? vv.height : document.documentElement.clientHeight || window.innerHeight}px`) }; sync(); window.visualViewport?.addEventListener("resize", sync); window.visualViewport?.addEventListener("scroll", sync); window.addEventListener("resize", sync); return () => { window.visualViewport?.removeEventListener("resize", sync); window.visualViewport?.removeEventListener("scroll", sync); window.removeEventListener("resize", sync) } }, [aiSearchOpen])
 
   const getQuickActionContext = () => {
     const seen = new Set<string>()
@@ -663,10 +664,8 @@ function FloatingTaoAvatar() {
         {quickActions.map((action, index) => <button key={`${action.target}-${index}`} style={{ animationDelay: `${Math.min(index * 42, 210)}ms` }} type="button" role="menuitem" aria-current={activeQuickActionIndex === index ? "true" : undefined} data-active={activeQuickActionIndex === index ? "true" : undefined} data-avatar-quick-index={index} className={`avatar-quick-option-enter rounded-xl px-3 py-2 text-left text-sm text-ink transition-[background-color,transform,box-shadow] duration-200 ease-out hover:translate-x-0.5 hover:bg-black/5 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-[#0071e3] dark:text-ink-dark dark:hover:bg-white/10 ${activeQuickActionIndex === index ? "translate-x-0.5 scale-[1.015] bg-black/10 shadow-sm dark:bg-white/15" : ""}`} onPointerEnter={() => { activeQuickAction.current = index; setActiveQuickActionIndex(index) }} onClick={() => runQuickAction(action.target)}>{action.label}</button>)}
       </div>}
       <GlassDialog open={aiSearchOpen} onOpenChange={setAiSearchOpen}>
-        <GlassDialogContent className="w-[min(28rem,calc(100vw-2rem))]">
-          <GlassDialogIcon><Sparkles /></GlassDialogIcon>
-          <GlassDialogTitle>AI 搜索本页</GlassDialogTitle>
-          <GlassDialogDescription>提交后，当前页面可见文本（最多 10,000 字符）及你的问题会发送到 DeepSeek 以生成回答。输入框内容、隐藏内容和头像菜单不会作为页面文本发送。</GlassDialogDescription>
+        <GlassDialogContent className="avatar-ai-search-content w-[min(28rem,calc(100vw-2rem))]">
+          <GlassDialogTitle className="avatar-ai-search-title">利用DeepSeek搜索</GlassDialogTitle>
           <form className="grid gap-3" onSubmit={async (event) => {
             event.preventDefault()
             const question = aiQuestion.trim()
@@ -676,14 +675,14 @@ function FloatingTaoAvatar() {
             catch (error) { setAiError(error instanceof Error ? error.message : "搜索失败，请稍后重试") }
             finally { setAiLoading(false) }
           }}>
-            <label className="text-sm font-medium" htmlFor="avatar-page-ai-question">你的问题</label>
-            <GlassInput id="avatar-page-ai-question" value={aiQuestion} maxLength={400} onChange={(event) => setAiQuestion(event.target.value)} placeholder="例如：这页主要介绍了什么？" aria-label="你的问题" />
-            {aiLoading && <p role="status" className="text-sm text-muted dark:text-muted-dark">正在搜索本页内容…</p>}
-            {aiError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{aiError}</p>}
-            {aiAnswer && <div aria-live="polite" className="max-h-56 overflow-auto whitespace-pre-wrap rounded-xl border border-black/10 bg-black/5 p-3 text-sm leading-relaxed dark:border-white/10 dark:bg-white/5">{aiAnswer}</div>}
-            <GlassDialogFooter>
+            <label className="sr-only" htmlFor="avatar-page-ai-question">你的问题</label>
+            <GlassInput className="avatar-ai-search-input" id="avatar-page-ai-question" value={aiQuestion} maxLength={400} onChange={(event) => setAiQuestion(event.target.value)} placeholder="搜索框" aria-label="你的问题" />
+
+            {aiError && <p role="alert" className="avatar-ai-search-error text-sm text-red-600 dark:text-red-400">{aiError}</p>}
+            {aiAnswer && <div aria-live="polite" className="avatar-ai-search-answer max-h-56 overflow-auto whitespace-pre-wrap rounded-xl border border-black/10 bg-black/5 p-3 text-sm leading-relaxed dark:border-white/10 dark:bg-white/5">{aiAnswer}</div>}
+            <GlassDialogFooter className="avatar-ai-search-footer">
               <GlassDialogClose>关闭</GlassDialogClose>
-              <button type="submit" disabled={!aiQuestion.trim() || aiLoading} className="rounded-full bg-[#0088ff] px-5 py-2.5 text-sm font-medium text-white transition hover:brightness-95 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3]">{aiLoading ? "搜索中…" : "发送并搜索"}</button>
+              <button type="submit" disabled={!aiQuestion.trim() || aiLoading} className="avatar-ai-search-submit rounded-full bg-[#0088ff] px-5 py-2.5 text-sm font-medium text-white transition hover:brightness-95 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0071e3]">{aiLoading ? "搜索中…" : "发送"}</button>
             </GlassDialogFooter>
           </form>
         </GlassDialogContent>
