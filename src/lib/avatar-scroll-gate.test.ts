@@ -32,6 +32,7 @@ test("a wheel input can freeze before the first scroll sample", () => {
   const gate = new AvatarScrollGate()
   gate.hold(1000)
   assert.equal(gate.isFrozen(1000), true)
+  assert.equal(AVATAR_SCROLL_RESUME_DELAY_MS, 280)
   assert.equal(gate.isFrozen(1000 + AVATAR_SCROLL_RESUME_DELAY_MS - 1), true)
   assert.equal(gate.isFrozen(1000 + AVATAR_SCROLL_RESUME_DELAY_MS), false)
 })

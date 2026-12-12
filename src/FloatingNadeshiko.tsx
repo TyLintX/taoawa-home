@@ -229,7 +229,7 @@ export default function FloatingNadeshiko() {
       scheduleResume()
     }
     const pointerMove = (e: PointerEvent) => { pointer.current = { x: e.clientX, y: e.clientY } }
-    const interval = window.setInterval(() => { if (import.meta.env.DEV || window.location.hostname === "127.0.0.1") window.dispatchEvent(new Event("cue-avatar-regression:timer-scan")); scan(); schedule(0) }, 5000)
+    const interval = window.setInterval(() => { if (import.meta.env.DEV || window.location.hostname === "127.0.0.1") window.dispatchEvent(new Event("cue-avatar-regression:timer-scan")); scan(); schedule(0) }, 1000)
     const observer = new ResizeObserver(resize); observer.observe(document.documentElement)
     window.addEventListener("resize", resize, { passive: true }); window.addEventListener("scroll", scroll, { passive: true, capture: true }); window.addEventListener("wheel", wheel, { passive: true }); window.addEventListener("scrollend", scrollSettled, { passive: true }); window.addEventListener("pointermove", pointerMove, { passive: true }); window.addEventListener("pointerdown", pointerDown, { passive: true, capture: true }); window.addEventListener("pointerup", pointerEnd, { passive: true, capture: true }); window.addEventListener("pointercancel", pointerEnd, { passive: true, capture: true }); window.addEventListener("touchstart", touchStart, { passive: true, capture: true }); window.addEventListener("touchend", touchEnd, { passive: true, capture: true }); window.addEventListener("touchcancel", touchEnd, { passive: true, capture: true })
     window.visualViewport?.addEventListener("resize", resize, { passive: true }); window.visualViewport?.addEventListener("scroll", scroll, { passive: true })
