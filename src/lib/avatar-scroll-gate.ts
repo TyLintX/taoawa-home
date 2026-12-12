@@ -1,27 +1,47 @@
-export const AVATAR_FAST_SCROLL_PX_PER_MS = 1
-export const AVATAR_SCROLL_RESUME_DELAY_MS = 450
+export const AVATAR_SCROLL_RESUME_DELAY_MS = 700
+export const AVATAR_SCROLL_END_GRACE_MS = 150
+export const AVATAR_SCROLL_SILENCE_FALLBACK_MS = 2500
 
-/** Tracks fast scroll bursts and freezes obstacle-based placement until scrolling settles. */
+/** Keep placement frozen through sparse touch/inertial scroll events. */
 export class AvatarScrollGate {
-  private previous?: { y: number; time: number }
   private frozenUntil = 0
+  private lastScrollAt = Number.NEGATIVE_INFINITY
+  private scrollActive = false
 
-  onScroll(y: number, time: number): boolean {
-    const previous = this.previous
-    this.previous = { y, time }
-    if (previous) {
-      const elapsed = time - previous.time
-      const speed = elapsed > 0 ? Math.abs(y - previous.y) / elapsed : 0
-      if (speed >= AVATAR_FAST_SCROLL_PX_PER_MS) this.hold(time)
-    }
+  onScroll(_y: number, time: number): boolean {
+    this.scrollActive = true
+    this.lastScrollAt = time
+    this.hold(time)
     return this.isFrozen(time)
+  }
+
+  onScrollEnd(time: number): void {
+    this.scrollActive = false
+    this.frozenUntil = time + AVATAR_SCROLL_END_GRACE_MS
   }
 
   hold(time: number): void {
     this.frozenUntil = Math.max(this.frozenUntil, time + AVATAR_SCROLL_RESUME_DELAY_MS)
   }
 
+  isScrollActive(time: number): boolean {
+    if (this.scrollActive && time - this.lastScrollAt >= AVATAR_SCROLL_SILENCE_FALLBACK_MS) {
+      this.scrollActive = false
+    }
+    return this.scrollActive
+  }
+
+  silenceRemaining(time: number): number {
+    return this.isScrollActive(time)
+      ? Math.max(0, AVATAR_SCROLL_SILENCE_FALLBACK_MS - (time - this.lastScrollAt))
+      : 0
+  }
+
+  holdRemaining(time: number): number {
+    return Math.max(0, this.frozenUntil - time)
+  }
+
   isFrozen(time: number): boolean {
-    return time < this.frozenUntil
+    return this.isScrollActive(time) || time < this.frozenUntil
   }
 }

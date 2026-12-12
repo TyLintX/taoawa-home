@@ -20,6 +20,7 @@ import {
 import { renderInstallPage } from "./grok-pwa-plugin.mjs";
 
 const TEMPLATE_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+process.chdir(mkdtempSync(join(tmpdir(), "grok-pwa-test-cwd-")));
 
 test("injects before </head>", () => {
   const out = injectGrokPwaHead("<html><head><title>x</title></head><body></body></html>");
@@ -325,9 +326,12 @@ test("emits og:image for a public host and prefers a custom card", () => {
   const custom = injectGrokPwaHead("<html><head></head></html>", {
     appName: "Wild Race",
     host: "wild-race.grok.me",
-    site: { title: "Wild Race", card: "custom", type: "x:game" },
+    site: { title: "Wild Race", card: "custom", type: "x:game", imageWidth: 170, imageHeight: 170 },
   });
   assert.match(custom, /property="og:image" content="https:\/\/wild-race\.grok\.me\/og\.jpg"/);
+  assert.match(custom, /name="twitter:image" content="https:\/\/wild-race\.grok\.me\/og\.jpg"/);
+  assert.match(custom, /property="og:image:width" content="170"/);
+  assert.match(custom, /property="og:image:height" content="170"/);
   assert.match(custom, /property="og:type" content="x:game"/);
 });
 

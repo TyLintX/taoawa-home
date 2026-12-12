@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from "react"
-import { createPortal } from "react-dom"
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { createPortal, flushSync } from "react-dom"
 import { BotAvatar, type BotAvatarElement } from "@bot-avatar/react"
 import { askPageSearch, getVisiblePageContext } from "@/lib/avatar-page-search"
 import { AvatarScrollGate, AVATAR_SCROLL_RESUME_DELAY_MS } from "@/lib/avatar-scroll-gate"
@@ -14,6 +14,7 @@ const controls = 'button,a[href],input,select,textarea,[role="button"],[role="sl
 
 export default function FloatingNadeshiko() {
   const host = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const avatar = useRef<BotAvatarElement>(null)
   const pointer = useRef({ x: 0, y: 0 })
   const pointerId = useRef<number | null>(null)
@@ -26,6 +27,7 @@ export default function FloatingNadeshiko() {
   const [overControl, setOverControl] = useState(false)
   const [reduced, setReduced] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [menuBelow, setMenuBelow] = useState(false)
   const [menuIndex, setMenuIndex] = useState(0)
   const [recommendations, setRecommendations] = useState<Action[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -36,48 +38,92 @@ export default function FloatingNadeshiko() {
   const [mounted, setMounted] = useState(false)
   const [position, setPosition] = useState<Point>({ left: 0, top: 0 })
   const scrollGate = useRef(new AvatarScrollGate())
+  const positionLocked = useRef(false)
+  const touchGestureActive = useRef(false)
+  const visualPositionFrozen = useRef(false)
+
+  const commitPosition = useCallback((next: Point) => {
+    if (visualPositionFrozen.current || positionLocked.current || touchGestureActive.current || scrollGate.current.isFrozen(performance.now())) return false
+    setPosition(next)
+    return true
+  }, [])
 
   const scan = useCallback(() => {
-    if (scrollGate.current.isFrozen(performance.now())) return
+    if (positionLocked.current || touchGestureActive.current || visualPositionFrozen.current || scrollGate.current.isFrozen(performance.now())) return
     const vv = window.visualViewport
-    const v = { left: vv?.offsetLeft ?? 0, top: vv?.offsetTop ?? 0, width: vv?.width ?? document.documentElement.clientWidth, height: vv?.height ?? document.documentElement.clientHeight }
+    const v = { left: vv?.offsetLeft ?? 0, top: vv?.offsetTop ?? 0, width: vv && vv.width > 0 ? vv.width : document.documentElement.clientWidth || window.innerWidth, height: vv && vv.height > 0 ? vv.height : document.documentElement.clientHeight || window.innerHeight }
     setViewport(v)
     const w = v.width <= 520 ? 86 : 118, h = v.width <= 520 ? 104 : 142, pad = 14
-    const candidates: { corner: Corner; left: number; top: number }[] = [
-      { corner: "br", left: v.left + v.width - w - pad, top: v.top + v.height - h - pad },
-      { corner: "bl", left: v.left + pad, top: v.top + v.height - h - pad },
-      { corner: "tr", left: v.left + v.width - w - pad, top: v.top + pad },
-      { corner: "tl", left: v.left + pad, top: v.top + pad },
-    ]
+    const rightEdge = Math.min(v.left + v.width, window.innerWidth)
+    const left = Math.max(pad, rightEdge - w - pad)
+    const viewportMaxTop = Math.max(pad, Math.min(v.top + v.height - h - pad, window.innerHeight - h - pad))
+    const minTop = Math.max(pad, Math.min(v.top + pad, viewportMaxTop)), maxTop = viewportMaxTop
     const nodes = [...document.querySelectorAll<HTMLElement>(controls)].filter(el => {
       if (host.current?.contains(el)) return false
       const r = el.getBoundingClientRect(), s = getComputedStyle(el)
       return r.width > 2 && r.height > 2 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > .03 && r.bottom > v.top && r.right > v.left && r.top < v.top + v.height && r.left < v.left + v.width
     })
-    const maxLeft = v.left + v.width - w - pad, maxTop = v.top + v.height - h - pad
-    for (const el of nodes) {
-      const b = el.getBoundingClientRect()
-      const nearby = [
-        { left: b.left - w - pad, top: b.top }, { left: b.right + pad, top: b.top },
-        { left: b.left, top: b.top - h - pad }, { left: b.left, top: b.bottom + pad },
-      ]
-      for (const p of nearby) candidates.push({ corner: p.left < v.left + v.width / 2 ? "bl" : "br", left: Math.max(v.left + pad, Math.min(maxLeft, p.left)), top: Math.max(v.top + pad, Math.min(maxTop, p.top)) })
+    const controlRects = nodes.map(el => el.getBoundingClientRect())
+    const textRects: { left: number; top: number; right: number; bottom: number }[] = []
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+    while (walker.nextNode()) {
+      const text = walker.currentNode as Text, parent = text.parentElement
+      if (!parent || host.current?.contains(parent) || parent.closest('script,style,noscript,template,[hidden],[inert],[aria-hidden="true"],[data-floating-avatar]')) continue
+      let visible = true
+      for (let el: HTMLElement | null = parent; el && el !== document.body; el = el.parentElement) {
+        const style = getComputedStyle(el)
+        if (style.display === "none" || style.visibility === "hidden" || Number(style.opacity) < .08 || Number.parseFloat(style.fontSize) < 8) { visible = false; break }
+      }
+      if (!visible || !text.textContent?.trim()) continue
+      const range = document.createRange(); range.selectNodeContents(text)
+      for (const rect of Array.from(range.getClientRects())) if (rect.width > 1 && rect.height > 5 && rect.bottom > v.top && rect.top < v.top + v.height && rect.right > v.left && rect.left < v.left + v.width) textRects.push(rect)
     }
-    const unique = [...new Map(candidates.map(c => [`${Math.round(c.left)}:${Math.round(c.top)}`, c])).values()]
-    const rank = unique.map(c => {
-      const r = { left: c.left, top: c.top, right: c.left + w, bottom: c.top + h }
-      let score = 0, content = false
-      for (const el of nodes) { const b = el.getBoundingClientRect(); const area = Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left)) * Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)); if (area) { score += area * 100; content = true } }
-      for (const el of document.querySelectorAll<HTMLElement>("main, [class*='scroll'], [style*='overflow']")) { const b = el.getBoundingClientRect(); if (b.width > w && b.height > h && b.bottom > v.top && b.top < v.top + v.height) { const area = Math.max(0, Math.min(r.right, b.right) - Math.max(r.left, b.left)) * Math.max(0, Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)); if (area > 3000) { score += area * .12; content = true } } }
-      const p = pointer.current
-      if (p.x > r.left - 40 && p.x < r.right + 40 && p.y > r.top - 40 && p.y < r.bottom + 40) score += 90000
-      return { ...c, score, content }
-    }).sort((a, b) => a.score - b.score)
-    const best = rank[0]
-    setCorner(best.corner); setPosition({ left: best.left, top: best.top }); setCovered(best.content || best.score > 70000)
-    const r = { left: best.left, top: best.top, right: best.left + w, bottom: best.top + h }
-    setOverControl(nodes.some(el => { const b = el.getBoundingClientRect(); return Math.min(r.right, b.right) > Math.max(r.left, b.left) && Math.min(r.bottom, b.bottom) > Math.max(r.top, b.top) }))
-  }, [])
+    const tops = new Set<number>(), addTop = (value: number) => tops.add(Math.round(Math.max(minTop, Math.min(maxTop, value))))
+    const step = Math.max(24, Math.floor(h / 4))
+    for (let y = minTop; y <= maxTop; y += step) addTop(y)
+    addTop(maxTop)
+    const current = host.current?.getBoundingClientRect(), currentTop = current?.top ?? maxTop
+    addTop(currentTop)
+    for (const b of controlRects) { addTop(b.top - h - pad); addTop(b.bottom + pad) }
+    for (const r of textRects) { addTop(r.top - h - pad); addTop(r.bottom + pad) }
+    const area = (a: { left: number; top: number; right: number; bottom: number }, b: { left: number; top: number; right: number; bottom: number }) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top))
+    const p = pointer.current
+    const rank = [...tops].map(top => {
+      const r = { left, top, right: left + w, bottom: top + h }
+      const textArea = textRects.reduce((sum, rect) => sum + area(r, rect), 0)
+      const controlArea = controlRects.reduce((sum, rect) => sum + area(r, rect), 0)
+      const pointerPenalty = p.x > r.left - 40 && p.x < r.right + 40 && p.y > r.top - 40 && p.y < r.bottom + 40 ? 1 : 0
+      return { top, textArea, controlArea, pointerPenalty }
+    }).sort((a, b) => a.controlArea - b.controlArea || a.textArea - b.textArea || a.pointerPenalty - b.pointerPenalty || Math.abs(a.top - currentTop) - Math.abs(b.top - currentTop) || b.top - a.top)
+    const best = rank[0], top = best?.top ?? maxTop
+    setCorner(top < v.top + v.height / 2 ? "tr" : "br"); commitPosition({ left, top }); setCovered((best?.textArea ?? 0) > 1)
+    setOverControl((best?.controlArea ?? 0) > 1)
+  }, [commitPosition])
+
+  const freezeVisualPosition = useCallback(() => {
+    const node = host.current
+    if (!node || visualPositionFrozen.current) return
+    const rect = node.getBoundingClientRect()
+    if (rect.right <= 0 || rect.left >= window.innerWidth || rect.bottom <= 0 || rect.top >= window.innerHeight || rect.left < window.innerWidth / 2) return
+    node.style.setProperty("transition", "none", "important")
+    let committed = false
+    flushSync(() => { committed = commitPosition({ left: rect.left, top: rect.top }) })
+    if (!committed) { node.style.removeProperty("transition"); return }
+    visualPositionFrozen.current = true
+  }, [commitPosition])
+  const releaseVisualPosition = useCallback(() => {
+    const node = host.current
+    if (positionLocked.current || touchGestureActive.current || scrollGate.current.isFrozen(performance.now())) return
+    if (!node) { requestAnimationFrame(() => scan()); return }
+    if (!visualPositionFrozen.current) { requestAnimationFrame(() => scan()); return }
+    requestAnimationFrame(() => {
+      if (positionLocked.current || touchGestureActive.current || scrollGate.current.isFrozen(performance.now())) return
+      node.style.removeProperty("transition")
+      void node.getBoundingClientRect()
+      visualPositionFrozen.current = false
+      requestAnimationFrame(() => scan())
+    })
+  }, [scan])
 
   const buildActions = useCallback(() => {
     const picks: Action[] = []
@@ -91,9 +137,21 @@ export default function FloatingNadeshiko() {
     return picks.slice(0, 5)
   }, [reduced])
 
-  const openMenu = useCallback(() => { const items = buildActions(); if (!items.length) return; recommendationGeneration.current++; setRecommendations(items); setMenuIndex(0); setMenuOpen(true) }, [buildActions])
-  const closeMenu = useCallback(() => setMenuOpen(false), [])
+  const openMenu = useCallback(() => { const items = buildActions(); if (!items.length) return; freezeVisualPosition(); positionLocked.current = true; recommendationGeneration.current++; setRecommendations(items); setMenuIndex(0); setMenuOpen(true) }, [buildActions, freezeVisualPosition])
+  const closeMenu = useCallback(() => { positionLocked.current = false; setMenuOpen(false); releaseVisualPosition() }, [releaseVisualPosition])
   const run = useCallback((index: number) => { const item = recommendations[index]; closeMenu(); item?.run() }, [closeMenu, recommendations])
+
+  useLayoutEffect(() => {
+    if (!menuOpen || !host.current || !menu.current) return
+    const vv = window.visualViewport
+    const viewportTop = vv?.offsetTop ?? 0
+    const viewportHeight = vv && vv.height > 0 ? vv.height : document.documentElement.clientHeight || window.innerHeight
+    const root = host.current.getBoundingClientRect()
+    const menuHeight = menu.current.getBoundingClientRect().height
+    const above = Math.max(0, root.top - viewportTop - 12)
+    const below = Math.max(0, viewportTop + viewportHeight - root.bottom - 12)
+    setMenuBelow(menuHeight > above && below > above)
+  }, [menuOpen, recommendations.length, position.top, viewport.height, viewport.top])
 
   useEffect(() => {
     setMounted(true)
@@ -104,34 +162,93 @@ export default function FloatingNadeshiko() {
     scan()
     let resumeTimer = 0
     let prefetchTimer = 0
+    const activeTouchPointers = new Set<number>()
+    let activeTouches = 0
+    const scheduleResume = (delay = AVATAR_SCROLL_RESUME_DELAY_MS + 20) => {
+      window.clearTimeout(resumeTimer)
+      resumeTimer = window.setTimeout(() => {
+        resumeTimer = 0
+        if (touchGestureActive.current || positionLocked.current || menuOpen) return
+        const now = performance.now()
+        if (scrollGate.current.isScrollActive(now)) {
+          scheduleResume(scrollGate.current.silenceRemaining(now) + 20)
+          return
+        }
+        if (scrollGate.current.isFrozen(now)) {
+          scheduleResume(scrollGate.current.holdRemaining(now) + 20)
+          return
+        }
+        releaseVisualPosition()
+        schedule(0)
+      }, delay)
+    }
+    const beginTouchGesture = () => {
+      freezeVisualPosition()
+      touchGestureActive.current = true
+      scrollGate.current.hold(performance.now())
+      window.clearTimeout(resumeTimer)
+    }
+    const endTouchGestureIfIdle = () => {
+      if (activeTouchPointers.size || activeTouches) return
+      touchGestureActive.current = false
+      const now = performance.now()
+      scrollGate.current.hold(now)
+      scheduleResume(scrollGate.current.isScrollActive(now) ? 2520 : AVATAR_SCROLL_RESUME_DELAY_MS + 20)
+    }
+    const pointerDown = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") return
+      activeTouchPointers.add(event.pointerId)
+      beginTouchGesture()
+    }
+    const pointerEnd = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") return
+      activeTouchPointers.delete(event.pointerId)
+      endTouchGestureIfIdle()
+    }
+    const touchStart = (event: TouchEvent) => { activeTouches = event.touches.length; beginTouchGesture() }
+    const touchEnd = (event: TouchEvent) => { activeTouches = event.touches.length; endTouchGestureIfIdle() }
     const schedule = (delay = 180) => { window.clearTimeout(prefetchTimer); if (menuOpen) return; prefetchTimer = window.setTimeout(() => { buildActions(); recommendationGeneration.current++ }, delay) }
-    const resize = () => { scan(); schedule() }
+    const resize = () => { freezeVisualPosition(); scrollGate.current.hold(performance.now()); scheduleResume() }
     const scroll = () => {
+      freezeVisualPosition()
       if (scrollGate.current.onScroll(window.scrollY, performance.now())) {
-        window.clearTimeout(resumeTimer)
-        resumeTimer = window.setTimeout(() => scan(), AVATAR_SCROLL_RESUME_DELAY_MS + 20)
+        scheduleResume(2520)
         return
       }
       scan(); schedule(350)
     }
     const wheel = (event: WheelEvent) => {
       if (Math.abs(event.deltaY) < 40 && Math.abs(event.deltaX) < 40) return
+      freezeVisualPosition()
       scrollGate.current.hold(performance.now())
-      window.clearTimeout(resumeTimer)
-      resumeTimer = window.setTimeout(() => { scan(); schedule(0) }, AVATAR_SCROLL_RESUME_DELAY_MS + 20)
+      scheduleResume()
     }
     const scrollSettled = () => {
-      window.clearTimeout(resumeTimer)
-      resumeTimer = window.setTimeout(() => { scan(); schedule(0) }, AVATAR_SCROLL_RESUME_DELAY_MS + 20)
+      freezeVisualPosition()
+      scrollGate.current.onScrollEnd(performance.now())
+      scheduleResume()
     }
     const pointerMove = (e: PointerEvent) => { pointer.current = { x: e.clientX, y: e.clientY } }
-    const interval = window.setInterval(() => { scan(); schedule(0) }, 2200)
-    const observer = new ResizeObserver(scan); observer.observe(document.documentElement)
-    window.addEventListener("resize", resize, { passive: true }); window.addEventListener("scroll", scroll, { passive: true, capture: true }); window.addEventListener("wheel", wheel, { passive: true }); window.addEventListener("scrollend", scrollSettled, { passive: true }); window.addEventListener("pointermove", pointerMove, { passive: true })
-    window.visualViewport?.addEventListener("resize", scan, { passive: true }); window.visualViewport?.addEventListener("scroll", scan, { passive: true })
+    const interval = window.setInterval(() => { if (import.meta.env.DEV || window.location.hostname === "127.0.0.1") window.dispatchEvent(new Event("cue-avatar-regression:timer-scan")); scan(); schedule(0) }, 5000)
+    const observer = new ResizeObserver(resize); observer.observe(document.documentElement)
+    window.addEventListener("resize", resize, { passive: true }); window.addEventListener("scroll", scroll, { passive: true, capture: true }); window.addEventListener("wheel", wheel, { passive: true }); window.addEventListener("scrollend", scrollSettled, { passive: true }); window.addEventListener("pointermove", pointerMove, { passive: true }); window.addEventListener("pointerdown", pointerDown, { passive: true, capture: true }); window.addEventListener("pointerup", pointerEnd, { passive: true, capture: true }); window.addEventListener("pointercancel", pointerEnd, { passive: true, capture: true }); window.addEventListener("touchstart", touchStart, { passive: true, capture: true }); window.addEventListener("touchend", touchEnd, { passive: true, capture: true }); window.addEventListener("touchcancel", touchEnd, { passive: true, capture: true })
+    window.visualViewport?.addEventListener("resize", resize, { passive: true }); window.visualViewport?.addEventListener("scroll", scroll, { passive: true })
     const visible = () => { if (document.visibilityState === "visible") schedule(0) }; document.addEventListener("visibilitychange", visible)
-    return () => { window.clearInterval(interval); window.clearTimeout(prefetchTimer); window.clearTimeout(resumeTimer); observer.disconnect(); motion.removeEventListener?.("change", onMotion); window.removeEventListener("resize", resize); window.removeEventListener("scroll", scroll, true); window.removeEventListener("wheel", wheel); window.removeEventListener("scrollend", scrollSettled); window.removeEventListener("pointermove", pointerMove); window.visualViewport?.removeEventListener("resize", scan); window.visualViewport?.removeEventListener("scroll", scan); document.removeEventListener("visibilitychange", visible); window.clearTimeout(pressTimer.current); abort.current?.abort() }
-  }, [buildActions, menuOpen, scan])
+    return () => { window.clearInterval(interval); window.clearTimeout(prefetchTimer); window.clearTimeout(resumeTimer); observer.disconnect(); motion.removeEventListener?.("change", onMotion); window.removeEventListener("resize", resize); window.removeEventListener("scroll", scroll, true); window.removeEventListener("wheel", wheel); window.removeEventListener("scrollend", scrollSettled); window.removeEventListener("pointermove", pointerMove); window.removeEventListener("pointerdown", pointerDown, true); window.removeEventListener("pointerup", pointerEnd, true); window.removeEventListener("pointercancel", pointerEnd, true); window.removeEventListener("touchstart", touchStart, true); window.removeEventListener("touchend", touchEnd, true); window.removeEventListener("touchcancel", touchEnd, true); window.visualViewport?.removeEventListener("resize", resize); window.visualViewport?.removeEventListener("scroll", scroll); document.removeEventListener("visibilitychange", visible); window.clearTimeout(pressTimer.current); abort.current?.abort() }
+  }, [buildActions, freezeVisualPosition, menuOpen, releaseVisualPosition, scan])
+
+  useEffect(() => {
+    if (!import.meta.env.DEV && window.location.hostname !== "127.0.0.1") return
+    const manualScan = () => scan()
+    const commitProbe = (event: Event) => {
+      const attempts = (event as CustomEvent<{ attempts?: { left: number; top: number; accepted?: boolean }[] }>).detail?.attempts
+      if (!Array.isArray(attempts)) return
+      for (const attempt of attempts) attempt.accepted = commitPosition({ left: attempt.left, top: attempt.top })
+    }
+    window.addEventListener("cue-avatar-regression:manual-scan", manualScan)
+    window.addEventListener("cue-avatar-regression:commit-probe", commitProbe)
+    return () => { window.removeEventListener("cue-avatar-regression:manual-scan", manualScan); window.removeEventListener("cue-avatar-regression:commit-probe", commitProbe) }
+  }, [commitPosition, scan])
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -150,6 +267,8 @@ export default function FloatingNadeshiko() {
 
   const pointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return
+    freezeVisualPosition()
+    positionLocked.current = true
     pointerId.current = e.pointerId
     try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* unavailable */ }
     window.clearTimeout(pressTimer.current)
@@ -163,8 +282,9 @@ export default function FloatingNadeshiko() {
       if (target) run(Number(target.dataset.recommendationIndex)); else closeMenu()
     }
     pointerId.current = null
+    if (!menuOpen) { positionLocked.current = false; releaseVisualPosition() }
   }
-  const cancelPress = () => { window.clearTimeout(pressTimer.current); pointerId.current = null; closeMenu() }
+  const cancelPress = () => { window.clearTimeout(pressTimer.current); pointerId.current = null; positionLocked.current = false; closeMenu() }
   const clickAvatar = () => { if (reduced) return; avatar.current?.play(actions[Math.floor(Math.random() * actions.length)]) }
 
   const submit = async (e: React.FormEvent) => {
@@ -176,14 +296,14 @@ export default function FloatingNadeshiko() {
   }
 
   const width = viewport.width <= 520 ? 86 : 118, height = viewport.width <= 520 ? 104 : 142
-  const pos = { left: `${position.left}px`, top: `${position.top}px` }
+  const pos = { left: 0, top: 0, transform: `translate3d(${position.left}px, ${position.top}px, 0)` }
   if (!mounted) return null
-  return <div ref={host} data-floating-avatar data-floating-nadeshiko className={`floating-nadeshiko${covered ? " covered" : ""}${overControl ? " over-control" : ""}${menuOpen ? " menu-open" : ""}${corner.endsWith("l") ? " menu-left" : ""}`} style={{ ...pos, width, height }} aria-label="Nadeshiko floating avatar">
-    {menuOpen && <div className="recommendations" role="group" aria-label="推荐快捷操作">{recommendations.map((item, index) => <button key={item.id} type="button" className={`recommendation${menuIndex === index ? " active" : ""}${item.id === "ai-search" ? " ai-search-entry" : ""}`} data-recommendation-index={index} aria-pressed={menuIndex === index} onPointerEnter={() => setMenuIndex(index)} onClick={e => { e.stopPropagation(); run(index) }}>{item.label}</button>)}</div>}
+  return createPortal(<div ref={host} data-floating-avatar data-floating-nadeshiko className={`floating-nadeshiko${covered ? " covered" : ""}${overControl ? " over-control" : ""}${menuOpen ? " menu-open" : ""}${menuBelow ? " menu-below" : ""}${corner.endsWith("l") ? " menu-left" : ""}`} style={{ ...pos, width, height }} aria-label="Nadeshiko floating avatar">
+    {menuOpen && <div ref={menu} className="recommendations" role="group" aria-label="推荐快捷操作">{recommendations.map((item, index) => <button key={item.id} type="button" className={`recommendation${menuIndex === index ? " active" : ""}${item.id === "ai-search" ? " ai-search-entry" : ""}`} data-recommendation-index={index} aria-pressed={menuIndex === index} onPointerEnter={() => setMenuIndex(index)} onClick={e => { e.stopPropagation(); run(index) }}>{item.label}</button>)}</div>}
     <button className="avatar-hit" type="button" aria-label="Nadeshiko：点击互动，长按并拖动选择快捷操作" aria-expanded={menuOpen} aria-haspopup="true" onPointerDown={pointerDown} onPointerMove={e => { if (pointerId.current !== e.pointerId || !menuOpen) return; const target = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-recommendation-index]"); if (target) setMenuIndex(Number(target.dataset.recommendationIndex)) }} onPointerUp={pointerUp} onPointerCancel={cancelPress} onLostPointerCapture={cancelPress} onClick={clickAvatar} onContextMenu={e => { e.preventDefault(); openMenu() }}>
       <BotAvatar ref={avatar} pack="/avatar/nadeshiko.json" track="page" fallback="/avatar/nadeshiko-flat.webp" aria-hidden="true" />
     </button>
     {dialogOpen && createPortal(<div className="ai-backdrop" onClick={e => { if (e.target === e.currentTarget) setDialogOpen(false) }}><section className="ai-dialog" role="dialog" aria-modal="true" aria-label="AI 搜索本页"><button className="ai-close" type="button" aria-label="关闭" onClick={() => setDialogOpen(false)}>×</button><h2>AI 搜索本页</h2><p>提交后，本页当前可见文字（最多 10,000 字符）和你的问题将发送给 DeepSeek 以生成回答。表单内容不会发送。</p><form onSubmit={submit}><label className="sr-only" htmlFor="avatar-ai-question">你的问题</label><textarea id="avatar-ai-question" value={question} onChange={e => setQuestion(e.target.value.slice(0, 400))} rows={3} maxLength={400} required placeholder="输入关于本页的问题…"/><button className="ai-submit" type="submit" disabled={busy}>{busy ? "搜索中…" : "发送并搜索"}</button></form>{error && <p className="ai-error" role="alert">{error}</p>}{answer && <pre className="ai-answer" aria-live="polite">{answer}</pre>}</section></div>, document.body)}
     <span className="sr-only" aria-live="polite">{menuOpen ? `快捷操作菜单已打开，共 ${recommendations.length} 项。方向键选择，回车执行，Esc 关闭。` : ""}</span>
-  </div>
+  </div>, document.body)
 }

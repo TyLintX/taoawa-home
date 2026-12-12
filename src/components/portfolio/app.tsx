@@ -224,6 +224,14 @@ function Mark({ children }: { children: ReactNode }) {
   )
 }
 
+function AnimatedNumber({ value }: { value: number }) {
+  const [hydrated, setHydrated] = useState(false)
+  useEffect(() => setHydrated(true), [])
+  return hydrated
+    ? <NumberFlow value={value} locales="zh-CN" format={{ useGrouping: false }} />
+    : <span>{value}</span>
+}
+
 function Panel({ className, children }: { className?: string; children: ReactNode }) {
   return <div className={`glass-panel relative rounded-2xl ${className ?? ""}`}>{children}</div>
 }
@@ -1118,6 +1126,8 @@ function GrokScrollAccordion() {
 }
 
 export function Portfolio() {
+  const [currentYear, setCurrentYear] = useState(YEAR_MAX)
+  useEffect(() => setCurrentYear(new Date().getFullYear()), [])
   const active = useActiveSection()
   const openToWork = true
   const [reading, setReading] = useState<Reading | null>(null)
@@ -1392,7 +1402,7 @@ export function Portfolio() {
         <section id="work" className="anchor py-16 sm:py-24">
           <div className="mb-8 flex flex-wrap items-end justify-between gap-3">
             <h2 className="font-serif text-4xl font-medium">经历</h2>
-            <p className="text-sm text-muted dark:text-muted-dark">2023 — {new Date().getFullYear()}</p>
+            <p className="text-sm text-muted dark:text-muted-dark">2023 — {currentYear}</p>
           </div>
           <CareerScrubber />
         </section>
@@ -1559,12 +1569,12 @@ export function Portfolio() {
                   <Mark>虚拟</Mark>
                 </p>
                 <p className="font-serif text-6xl leading-none tabular-nums tracking-tight sm:text-7xl">
-                  <NumberFlow value={tip} locales="zh-CN" format={{ useGrouping: false }} /> ★
+                  <AnimatedNumber value={tip} /> ★
                 </p>
                 <p className="mt-3 text-sm text-muted dark:text-muted-dark">
                   所有访客累计{" "}
                   <span className="font-medium text-ink tabular-nums dark:text-ink-dark">
-                    {poolReadFailed ? "暂时无法读取" : pool === null ? "…" : <><NumberFlow value={pool} locales="zh-CN" format={{ useGrouping: false }} /> ★</>}
+                    {poolReadFailed ? "暂时无法读取" : pool === null ? "…" : <><AnimatedNumber value={pool} /> ★</>}
                   </span>
                 </p>
               </div>
@@ -1646,7 +1656,7 @@ export function Portfolio() {
         <footer className="mt-8 flex flex-col gap-4 border-t border-line py-8 sm:flex-row sm:items-center sm:justify-between dark:border-line-dark">
           <div className="space-y-1 text-sm text-muted dark:text-muted-dark">
             <p>
-              © {new Date().getFullYear()} {personal.name}。保留所有权利。
+              © {currentYear} {personal.name}。保留所有权利。
             </p>
             <p className="text-xs">桃绿的个人主页</p>
           </div>

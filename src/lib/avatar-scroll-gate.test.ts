@@ -1,39 +1,47 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { AvatarScrollGate, AVATAR_FAST_SCROLL_PX_PER_MS, AVATAR_SCROLL_RESUME_DELAY_MS } from "./avatar-scroll-gate.ts"
+import { AvatarScrollGate, AVATAR_SCROLL_END_GRACE_MS, AVATAR_SCROLL_RESUME_DELAY_MS, AVATAR_SCROLL_SILENCE_FALLBACK_MS } from "./avatar-scroll-gate.ts"
 
-test("fast scroll freezes collision updates and resumes after the final fast pulse settles", () => {
+test("sparse touch scroll pulses remain frozen until scrollend or the silence fallback", () => {
   const gate = new AvatarScrollGate()
-  assert.equal(gate.onScroll(0, 0), false)
-  assert.equal(gate.onScroll(120, 100), true)
-  assert.equal(gate.isFrozen(200), true)
-  assert.equal(gate.onScroll(240, 200), true)
-  assert.equal(gate.isFrozen(200 + AVATAR_SCROLL_RESUME_DELAY_MS - 1), true)
-  assert.equal(gate.isFrozen(200 + AVATAR_SCROLL_RESUME_DELAY_MS), false)
+  assert.equal(gate.onScroll(0, 0), true)
+  assert.equal(gate.onScroll(120, 1500), true)
+  assert.equal(gate.isFrozen(1500 + AVATAR_SCROLL_SILENCE_FALLBACK_MS - 1), true)
+  assert.equal(gate.isFrozen(1500 + AVATAR_SCROLL_SILENCE_FALLBACK_MS), false)
 })
 
-test("slow browsing does not trigger the fast-scroll freeze", () => {
-  const gate = new AvatarScrollGate()
-  assert.equal(gate.onScroll(0, 0), false)
-  assert.equal(gate.onScroll(40, 100), false)
-  assert.equal(gate.isFrozen(100 + AVATAR_SCROLL_RESUME_DELAY_MS), false)
-  assert.equal(AVATAR_FAST_SCROLL_PX_PER_MS, 1)
-})
-
-test("stopping after a fast scroll permits one scheduled recovery scan", () => {
+test("scrollend ends the active scroll and applies only a short grace period", () => {
   const gate = new AvatarScrollGate()
   gate.onScroll(0, 0)
-  gate.onScroll(150, 100)
-  const resumeAt = 100 + AVATAR_SCROLL_RESUME_DELAY_MS
-  let scans = 0
-  if (!gate.isFrozen(resumeAt)) scans++
-  assert.equal(scans, 1)
+  gate.onScroll(80, 300)
+  gate.onScrollEnd(900)
+  assert.equal(gate.isFrozen(900 + AVATAR_SCROLL_END_GRACE_MS - 1), true)
+  assert.equal(gate.isFrozen(900 + AVATAR_SCROLL_END_GRACE_MS), false)
 })
 
-test("a substantial wheel input can freeze before the first scroll sample", () => {
+test("slow repeated scrolling resets the silence deadline", () => {
+  const gate = new AvatarScrollGate()
+  gate.onScroll(0, 0)
+  assert.equal(gate.isFrozen(2200), true)
+  gate.onScroll(20, 2200)
+  assert.equal(gate.isFrozen(2200 + AVATAR_SCROLL_SILENCE_FALLBACK_MS - 1), true)
+  assert.equal(gate.isFrozen(2200 + AVATAR_SCROLL_SILENCE_FALLBACK_MS), false)
+})
+
+test("a wheel input can freeze before the first scroll sample", () => {
   const gate = new AvatarScrollGate()
   gate.hold(1000)
   assert.equal(gate.isFrozen(1000), true)
   assert.equal(gate.isFrozen(1000 + AVATAR_SCROLL_RESUME_DELAY_MS - 1), true)
   assert.equal(gate.isFrozen(1000 + AVATAR_SCROLL_RESUME_DELAY_MS), false)
+})
+
+test("the settled grace window exposes its remaining retry delay", () => {
+  const gate = new AvatarScrollGate()
+  gate.onScrollEnd(400)
+  assert.equal(gate.holdRemaining(400), AVATAR_SCROLL_END_GRACE_MS)
+  assert.equal(gate.holdRemaining(549), 1)
+  assert.equal(gate.isFrozen(549), true)
+  assert.equal(gate.holdRemaining(550), 0)
+  assert.equal(gate.isFrozen(550), false)
 })
