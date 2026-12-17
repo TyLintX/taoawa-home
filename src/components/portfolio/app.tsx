@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import NumberFlow from "@number-flow/react"
 import { BotAvatar, type BotAvatarElement } from "@bot-avatar/react"
 import { flushSync } from "react-dom"
+import { PageViewCounter } from "@/components/page-view-counter"
 import { ArrowLeft, Briefcase, Compass, FolderOpen, Menu, Sparkles } from "lucide-react"
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from "@ui-sdk/react/popover"
 import { GlassActionButton } from "@/components/liquid-glass/glass-action-button"
@@ -1658,6 +1659,7 @@ export function Portfolio() {
               © {currentYear} {personal.name}。保留所有权利。
             </p>
             <p className="text-xs">桃绿的个人主页</p>
+            <PageViewCounter />
           </div>
           <GlassButton
             tint={0.92}
