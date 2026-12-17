@@ -38,6 +38,19 @@ test("can disable PWA injection while keeping share metadata", () => {
   assert.match(output, /property="og:title"/);
 });
 
+test("injects complete website Open Graph type, URL, and description", () => {
+  const input = '<html><head><meta property="og:url" content="https://wrong.example/"></head></html>';
+  const output = injectGrokPwaHead(input, {
+    host: "taoawa.me",
+    site: { title: "桃绿", description: "个人主页描述" },
+    includePwa: false,
+  });
+  assert.match(output, /property="og:type" content="website"/);
+  assert.match(output, /property="og:url" content="https:\/\/taoawa\.me\/"/);
+  assert.match(output, /property="og:description" content="个人主页描述"/);
+  assert.equal((output.match(/property="og:url"/g) ?? []).length, 1);
+});
+
 test("injects the extensions script without a project id", () => {
   const out = injectGrokPwaHead("<html><head></head></html>", {
     appName: "Demo",

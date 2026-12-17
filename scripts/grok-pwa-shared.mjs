@@ -348,9 +348,11 @@ export function grokOgHeadTags({
 } = {}) {
   const title = resolveOgTitle(site, appName, host, documentTitle);
   const publicHost = resolvePublicHost(host);
+  const ogType = String(site.type ?? "").trim().toLowerCase() || "website";
   const tags = [
     `<meta name="twitter:card" content="summary_large_image">`,
     `<meta name="twitter:title" content="${escapeHtml(title)}">`,
+    `<meta property="og:type" content="${escapeHtml(ogType)}">`,
     `<meta property="og:title" content="${escapeHtml(title)}">`,
   ];
   const description = String(site.description ?? "").trim();
@@ -358,10 +360,8 @@ export function grokOgHeadTags({
     tags.push(`<meta property="og:description" content="${escapeHtml(description)}">`);
     tags.push(`<meta name="twitter:description" content="${escapeHtml(description)}">`);
   }
-  if (String(site.type ?? "").toLowerCase() === "x:game") {
-    tags.push(`<meta property="og:type" content="x:game">`);
-  }
   if (publicHost) {
+    tags.push(`<meta property="og:url" content="${escapeHtml(`https://${publicHost}/`)}">`);
     const asset = resolveOgCardAsset(site, cwd);
     const custom = Boolean(asset);
     let image = custom
