@@ -142,7 +142,7 @@ export const thoughts: Thought[] = [
 ]
 
 export const social = [
-  { name: "GitHub", handle: "@TyLintX", url: "https://github.com/TyLintX/" },
+  { name: "GitHub", handle: "@TyLintX", url: "https://github.com/taocatawa" },
   { name: "X", handle: "@taocatawa", url: "https://x.com/taocatawa" },
   { name: "哔哩哔哩", handle: "bilibili", url: "https://b23.tv/XhGV7I6" },
 ]
