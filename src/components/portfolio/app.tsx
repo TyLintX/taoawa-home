@@ -1309,7 +1309,7 @@ export function Portfolio() {
         <section id="intro" className="anchor grid gap-8 py-10 md:grid-cols-5 md:gap-12 md:py-16">
           <div className="space-y-6 md:col-span-3">
             <p className="text-xs font-medium tracking-widest text-muted uppercase dark:text-muted-dark">
-              作品集 / 2026
+              作品集 / {currentYear}
             </p>
             <h1 className="font-serif text-6xl leading-none font-medium tracking-tight sm:text-7xl">{personal.name}</h1>
             <Bio />
@@ -1347,7 +1347,7 @@ export function Portfolio() {
                 <p className="text-xs font-medium tracking-widest text-muted uppercase dark:text-muted-dark">现在</p>
                 <p className="flex items-baseline gap-2">
                   <span className="font-serif text-2xl leading-tight">{personal.currentRole.title}</span>
-                  <Mark>2026</Mark>
+                  <Mark>{currentYear}</Mark>
                 </p>
                 <p className="text-muted dark:text-muted-dark">@ {personal.currentRole.company}</p>
                 <p className="text-xs text-muted dark:text-muted-dark">{personal.currentRole.startYear} — 至今</p>
